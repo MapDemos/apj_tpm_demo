@@ -1,0 +1,16 @@
+# Local-only files (not committed)
+memory/
+issue/
+config.local.js
+doc/
+local-proxy/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editor
+.vscode/
+*.swp
+*.swo
