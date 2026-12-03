@@ -83,5 +83,10 @@
     "title": "simple_map",
     "description": "GL JS最新版(RC) + Search Box API Suggest + 現在地の降水/予測情報の最小デモ",
     "path": "./simple_map/"
+  },
+  {
+    "title": "traffix_demo",
+    "description": "GL JS v3 + mapbox traffic — low/moderate/heavy/severeごとに色変更・表示オンオフ、クリックで選択クラスのみ暗幕＋グローで強調",
+    "path": "./traffix_demo/"
   }
 ]
