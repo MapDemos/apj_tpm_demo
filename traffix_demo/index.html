@@ -86,10 +86,11 @@ const DEFAULT_COLORS = {
 const FALLBACK_COLOR = 'rgba(0, 0, 0, 0)';
 const DIM_ID = '__traffic-dim';
 const GLOW_ID = '__traffic-glow';
+const WIDTH_SCALE = 3;   // traffic ラインの太さ倍率
 
 const state = {
   colors: Object.assign({}, DEFAULT_COLORS),
-  visible: { low: true, moderate: true, heavy: true, severe: true },
+  visible: { low: false, moderate: true, heavy: true, severe: true },
   focus: null
 };
 
@@ -142,9 +143,19 @@ map.on('load', () => {
   baseTrafficId = trafficIds[0];
   const base = layers.find(l => l.id === baseTrafficId);
   const baseWidth = (base.paint || {})['line-width'];
-  const glowWidth = (typeof baseWidth === 'number' || Array.isArray(baseWidth))
-    ? ['*', baseWidth, 4]
-    : ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 26];
+  const scalable = (typeof baseWidth === 'number' || Array.isArray(baseWidth));
+
+  // traffic ラインを太くする
+  trafficIds.forEach(id => {
+    const w = (layers.find(l => l.id === id).paint || {})['line-width'];
+    if (typeof w === 'number' || Array.isArray(w)) {
+      map.setPaintProperty(id, 'line-width', ['*', w, WIDTH_SCALE]);
+    }
+  });
+
+  const glowWidth = scalable
+    ? ['*', baseWidth, WIDTH_SCALE * 3]
+    : ['interpolate', ['linear'], ['zoom'], 10, 16, 16, 52];
 
   // traffic とその下のレイヤーの間に差し込む暗幕
   map.addLayer({
@@ -165,7 +176,7 @@ map.on('load', () => {
     paint: {
       'line-color': DEFAULT_COLORS.severe,
       'line-width': glowWidth,
-      'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 6, 16, 18],
+      'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 24],
       'line-opacity': 0.7
     }
   }, baseTrafficId);
