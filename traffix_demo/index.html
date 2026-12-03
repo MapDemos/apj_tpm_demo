@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>mapbox traffic デモ</title>
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.36.0/mapbox-gl.js"></script>
+<style>
+  :root {
+    --panel-bg: rgba(18, 20, 24, 0.82);
+    --panel-br: rgba(255, 255, 255, 0.12);
+    --txt: #f2f4f7;
+    --txt-dim: rgba(242, 244, 247, 0.55);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  #map { position: absolute; inset: 0; }
+
+  #panel {
+    position: absolute; top: 16px; left: 16px; z-index: 2;
+    width: 236px; padding: 14px;
+    background: var(--panel-bg);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border: 1px solid var(--panel-br); border-radius: 12px;
+    color: var(--txt);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Hiragino Sans", sans-serif;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.35);
+    user-select: none;
+  }
+  h1 {
+    margin: 0 0 12px; padding: 0 2px 10px;
+    font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+    border-bottom: 1px solid var(--panel-br);
+  }
+  .row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 7px 8px; border-radius: 8px; cursor: pointer;
+    transition: background 0.15s;
+  }
+  .row:hover { background: rgba(255,255,255,0.07); }
+  .row.focused { background: rgba(255,255,255,0.14); }
+  .row.off .name { color: var(--txt-dim); text-decoration: line-through; }
+
+  .swatch {
+    width: 20px; height: 20px; flex: none; padding: 0;
+    border: 1px solid rgba(255,255,255,0.3); border-radius: 5px;
+    background: none; cursor: pointer; overflow: hidden;
+  }
+  .swatch::-webkit-color-swatch-wrapper { padding: 0; }
+  .swatch::-webkit-color-swatch { border: none; border-radius: 4px; }
+  .swatch::-moz-color-swatch { border: none; border-radius: 4px; }
+
+  .name { flex: 1; letter-spacing: 0.01em; }
+
+  .eye {
+    width: 26px; height: 18px; flex: none; padding: 0;
+    border: 1px solid var(--panel-br); border-radius: 9px;
+    background: rgba(255,255,255,0.08); cursor: pointer; position: relative;
+  }
+  .eye::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--txt); transition: transform 0.15s, opacity 0.15s;
+  }
+  .row.off .eye::after { transform: translateX(8px); opacity: 0.35; }
+
+  .mapboxgl-ctrl-bottom-left, .mapboxgl-ctrl-bottom-right { opacity: 0.7; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel"><h1>mapbox traffic デモ</h1><div id="rows"></div></div>
+
+<script>
+mapboxgl.accessToken = 'pk.eyJ1IjoiMTBkYTAzMnkiLCJhIjoiY21wYzUxZmc3MDRzaDJxczczb25qbW9reSJ9.xU6N9Srt9xw2U2HZbHubSw';
+
+const STYLE = 'mapbox://styles/10da032y/cmx763g6t003k01so9ryfh5q4';
+const CLASSES = ['low', 'moderate', 'heavy', 'severe'];
+const DEFAULT_COLORS = {
+  low: 'hsl(212, 99%, 68%)',
+  moderate: 'hsl(135, 35%, 50%)',
+  heavy: 'hsl(50, 100%, 50%)',
+  severe: 'hsl(0, 80%, 50%)'
+};
+const FALLBACK_COLOR = 'rgba(0, 0, 0, 0)';
+const DIM_ID = '__traffic-dim';
+const GLOW_ID = '__traffic-glow';
+
+const state = {
+  colors: Object.assign({}, DEFAULT_COLORS),
+  visible: { low: true, moderate: true, heavy: true, severe: true },
+  focus: null
+};
+
+let trafficIds = [];   // スタイル内の traffic ラインレイヤー
+let baseTrafficId = null;
+
+const map = new mapboxgl.Map({
+  container: 'map',
+  style: STYLE,
+  center: [139.7709, 35.6803],
+  zoom: 14.2,
+  hash: true
+});
+
+/* ---------- expressions ---------- */
+const colorExpr = () => [
+  'match', ['get', 'congestion'],
+  'low', state.colors.low,
+  'moderate', state.colors.moderate,
+  'heavy', state.colors.heavy,
+  'severe', state.colors.severe,
+  FALLBACK_COLOR
+];
+
+const alphaOf = (c) => (!state.visible[c] || (state.focus && state.focus !== c)) ? 0 : 1;
+
+const opacityExpr = () => [
+  'match', ['get', 'congestion'],
+  'low', alphaOf('low'),
+  'moderate', alphaOf('moderate'),
+  'heavy', alphaOf('heavy'),
+  'severe', alphaOf('severe'),
+  state.focus ? 0 : 1
+];
+
+/* ---------- setup ---------- */
+map.on('load', () => {
+  const layers = map.getStyle().layers;
+
+  trafficIds = layers
+    .filter(l => l.type === 'line' &&
+      (l['source-layer'] === 'traffic' || /traffic/i.test(l.id)))
+    .map(l => l.id);
+
+  if (!trafficIds.length) {
+    console.warn('traffic レイヤーが見つかりませんでした');
+    return;
+  }
+
+  baseTrafficId = trafficIds[0];
+  const base = layers.find(l => l.id === baseTrafficId);
+  const baseWidth = (base.paint || {})['line-width'];
+  const glowWidth = (typeof baseWidth === 'number' || Array.isArray(baseWidth))
+    ? ['*', baseWidth, 4]
+    : ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 26];
+
+  // traffic とその下のレイヤーの間に差し込む暗幕
+  map.addLayer({
+    id: DIM_ID,
+    type: 'background',
+    layout: { visibility: 'none' },
+    paint: { 'background-color': '#000', 'background-opacity': 0.62 }
+  }, baseTrafficId);
+
+  // フォーカス中のクラスを光らせるグロー
+  map.addLayer({
+    id: GLOW_ID,
+    type: 'line',
+    source: base.source,
+    'source-layer': base['source-layer'],
+    filter: ['==', ['get', 'congestion'], ''],
+    layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+    paint: {
+      'line-color': DEFAULT_COLORS.severe,
+      'line-width': glowWidth,
+      'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 6, 16, 18],
+      'line-opacity': 0.7
+    }
+  }, baseTrafficId);
+
+  apply();
+  buildPanel();
+  pulse();
+});
+
+function apply() {
+  trafficIds.forEach(id => {
+    map.setPaintProperty(id, 'line-color', colorExpr());
+    map.setPaintProperty(id, 'line-opacity', opacityExpr());
+  });
+
+  const on = !!state.focus;
+  map.setLayoutProperty(DIM_ID, 'visibility', on ? 'visible' : 'none');
+  map.setLayoutProperty(GLOW_ID, 'visibility', on ? 'visible' : 'none');
+  if (on) {
+    map.setFilter(GLOW_ID, ['==', ['get', 'congestion'], state.focus]);
+    map.setPaintProperty(GLOW_ID, 'line-color', state.colors[state.focus]);
+  }
+}
+
+/* グローをゆっくり明滅させる */
+function pulse() {
+  const t = performance.now() / 900;
+  if (state.focus && map.getLayer(GLOW_ID)) {
+    map.setPaintProperty(GLOW_ID, 'line-opacity', 0.45 + 0.35 * (0.5 + 0.5 * Math.sin(t)));
+  }
+  requestAnimationFrame(pulse);
+}
+
+/* ---------- panel ---------- */
+function toHex(color) {
+  const d = document.createElement('div');
+  d.style.color = color;
+  document.body.appendChild(d);
+  const rgb = getComputedStyle(d).color.match(/\d+/g);
+  d.remove();
+  return '#' + rgb.slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('');
+}
+
+function buildPanel() {
+  const rows = document.getElementById('rows');
+  rows.innerHTML = '';
+
+  CLASSES.forEach(c => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.dataset.c = c;
+
+    const sw = document.createElement('input');
+    sw.type = 'color';
+    sw.className = 'swatch';
+    sw.value = toHex(state.colors[c]);
+    sw.addEventListener('click', e => e.stopPropagation());
+    sw.addEventListener('input', () => {
+      state.colors[c] = sw.value;
+      apply();
+    });
+
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = c;
+
+    const eye = document.createElement('button');
+    eye.className = 'eye';
+    eye.addEventListener('click', e => {
+      e.stopPropagation();
+      state.visible[c] = !state.visible[c];
+      if (!state.visible[c] && state.focus === c) state.focus = null;
+      sync();
+    });
+
+    // 行クリックでフォーカス（他を消して暗幕 + 発光）
+    row.addEventListener('click', () => {
+      state.focus = (state.focus === c) ? null : c;
+      if (state.focus) state.visible[c] = true;
+      sync();
+    });
+
+    row.append(sw, name, eye);
+    rows.appendChild(row);
+  });
+
+  sync();
+}
+
+/* パネルの外をクリックしたらフォーカス解除（暗幕・グローを外す） */
+document.addEventListener('click', (e) => {
+  if (!state.focus) return;
+  if (document.getElementById('panel').contains(e.target)) return;
+  state.focus = null;
+  sync();
+});
+
+function sync() {
+  document.querySelectorAll('.row').forEach(row => {
+    const c = row.dataset.c;
+    row.classList.toggle('off', !state.visible[c]);
+    row.classList.toggle('focused', state.focus === c);
+  });
+  apply();
+}
+</script>
+</body>
+</html>
