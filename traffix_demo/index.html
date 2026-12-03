@@ -77,6 +77,7 @@ mapboxgl.accessToken = 'pk.eyJ1IjoiMTBkYTAzMnkiLCJhIjoiY21wYzUxZmc3MDRzaDJxczczb
 
 const STYLE = 'mapbox://styles/10da032y/cmx763g6t003k01so9ryfh5q4';
 const CLASSES = ['low', 'moderate', 'heavy', 'severe'];
+const PANEL_CLASSES = ['moderate', 'heavy', 'severe'];   // 凡例に出すクラス（low は常に非表示）
 const DEFAULT_COLORS = {
   low: 'hsl(212, 99%, 68%)',
   moderate: 'hsl(135, 35%, 50%)',
@@ -127,7 +128,7 @@ const opacityExpr = () => [
 ];
 
 /* ---------- setup ---------- */
-map.on('load', () => {
+map.on('style.load', () => {
   const layers = map.getStyle().layers;
 
   trafficIds = layers
@@ -224,7 +225,7 @@ function buildPanel() {
   const rows = document.getElementById('rows');
   rows.innerHTML = '';
 
-  CLASSES.forEach(c => {
+  PANEL_CLASSES.forEach(c => {
     const row = document.createElement('div');
     row.className = 'row';
     row.dataset.c = c;
